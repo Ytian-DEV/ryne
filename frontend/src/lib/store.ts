@@ -54,20 +54,42 @@ export async function getCurrentUser(): Promise<RyneUser | null> {
   return readJson<RyneUser | null>(LOCAL_USER_KEY, null);
 }
 
-export async function signUpUser(email: string, password: string): Promise<RyneUser> {
+async function requireSupabaseUserId(): Promise<string> {
+  if (!supabase) throw new Error('Supabase client not initialized.');
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user?.id;
+  if (!uid) {
+    throw new Error(
+      'Your session is not active yet—please confirm your email or sign in again (your draft is saved).'
+    );
+  }
+  return uid;
+}
+
+export interface SignUpOutcome {
+  user: RyneUser | null;
+  needsEmailConfirmation: boolean;
+}
+
+export async function signUpUser(email: string, password: string): Promise<SignUpOutcome> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase.auth.signUp({ email, password });
     if (error) throw new Error(error.message);
-    if (!data.user) throw new Error('Check your inbox to confirm your email before signing in.');
+    if (!data.session || !data.user) {
+      return { user: null, needsEmailConfirmation: true };
+    }
     return {
-      id: data.user.id,
-      email: data.user.email || email,
-      accessToken: data.session?.access_token,
+      user: {
+        id: data.user.id,
+        email: data.user.email || email,
+        accessToken: data.session.access_token,
+      },
+      needsEmailConfirmation: false,
     };
   }
   const user: RyneUser = { id: crypto.randomUUID(), email: email.trim() };
   writeJson(LOCAL_USER_KEY, user);
-  return user;
+  return { user, needsEmailConfirmation: false };
 }
 
 export async function signInUser(email: string, password: string): Promise<RyneUser> {
@@ -158,13 +180,14 @@ export async function createVoiceWithDocs(params: {
 }): Promise<{ profile: VoiceProfile; docs: TrainingDocument[] }> {
   const now = new Date().toISOString();
   if (isSupabaseConfigured && supabase) {
+    const authedUid = await requireSupabaseUserId();
     // Deactivate other profiles first
-    await supabase.from('voice_profiles').update({ is_active: false }).eq('user_id', params.userId);
+    await supabase.from('voice_profiles').update({ is_active: false }).eq('user_id', authedUid);
 
     const { data: insertedProfile, error: profErr } = await supabase
       .from('voice_profiles')
       .insert({
-        user_id: params.userId,
+        user_id: authedUid,
         name: params.name,
         preset: params.preset,
         is_active: true,
@@ -178,7 +201,7 @@ export async function createVoiceWithDocs(params: {
 
     const profile = insertedProfile as VoiceProfile;
     const docRows = params.docs.map((d) => ({
-      user_id: params.userId,
+      user_id: authedUid,
       voice_profile_id: profile.id,
       filename: d.filename,
       source_type: d.source_type,
@@ -224,14 +247,15 @@ export async function createVoiceWithDocs(params: {
   return { profile, docs: createdDocs };
 }
 
-export async function setActiveVoiceProfile(userId: string, profileId: string): Promise<void> {
+export async function setActiveVoiceProfile(_userId: string, profileId: string): Promise<void> {
   if (isSupabaseConfigured && supabase) {
-    await supabase.from('voice_profiles').update({ is_active: false }).eq('user_id', userId);
+    const authedUid = await requireSupabaseUserId();
+    await supabase.from('voice_profiles').update({ is_active: false }).eq('user_id', authedUid);
     const { error } = await supabase
       .from('voice_profiles')
       .update({ is_active: true })
       .eq('id', profileId)
-      .eq('user_id', userId);
+      .eq('user_id', authedUid);
     if (error) throw new Error(error.message);
     return;
   }
@@ -251,6 +275,7 @@ export async function updateVoiceProfileModel(params: {
   feedbackWeights?: Record<string, Record<string, number>>;
 }): Promise<void> {
   if (isSupabaseConfigured && supabase) {
+    const authedUid = await requireSupabaseUserId();
     const patch: Record<string, unknown> = {};
     if (params.name !== undefined) patch.name = params.name;
     if (params.totalWords !== undefined) patch.total_words = params.totalWords;
@@ -260,7 +285,7 @@ export async function updateVoiceProfileModel(params: {
       .from('voice_profiles')
       .update(patch)
       .eq('id', params.profileId)
-      .eq('user_id', params.userId);
+      .eq('user_id', authedUid);
     if (error) throw new Error(error.message);
     return;
   }
@@ -283,10 +308,11 @@ export async function addTrainingDoc(params: {
   doc: { filename: string; source_type: 'upload' | 'paste'; content: string; word_count: number };
 }): Promise<TrainingDocument> {
   if (isSupabaseConfigured && supabase) {
+    const authedUid = await requireSupabaseUserId();
     const { data, error } = await supabase
       .from('training_documents')
       .insert({
-        user_id: params.userId,
+        user_id: authedUid,
         voice_profile_id: params.profileId,
         ...params.doc,
       })
@@ -306,13 +332,14 @@ export async function addTrainingDoc(params: {
   return created;
 }
 
-export async function deleteTrainingDoc(userId: string, docId: string): Promise<void> {
+export async function deleteTrainingDoc(_userId: string, docId: string): Promise<void> {
   if (isSupabaseConfigured && supabase) {
+    const authedUid = await requireSupabaseUserId();
     const { error } = await supabase
       .from('training_documents')
       .delete()
       .eq('id', docId)
-      .eq('user_id', userId);
+      .eq('user_id', authedUid);
     if (error) throw new Error(error.message);
     return;
   }
@@ -321,13 +348,14 @@ export async function deleteTrainingDoc(userId: string, docId: string): Promise<
 }
 
 export async function saveHistoryEntry(
-  userId: string,
+  _userId: string,
   entry: Omit<HistoryItem, 'id' | 'created_at'>
 ): Promise<HistoryItem> {
   if (isSupabaseConfigured && supabase) {
+    const authedUid = await requireSupabaseUserId();
     const { data, error } = await supabase
       .from('paraphrase_history')
-      .insert({ user_id: userId, ...entry })
+      .insert({ user_id: authedUid, ...entry })
       .select()
       .single();
     if (error) throw new Error(error.message);
