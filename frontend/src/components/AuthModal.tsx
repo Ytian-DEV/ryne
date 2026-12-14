@@ -21,6 +21,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
 
   if (!open) return null;
 
@@ -32,12 +33,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
     setLoading(true);
     setError('');
+    setInfo('');
     try {
-      const user =
-        mode === 'signup'
-          ? await signUpUser(email.trim(), password)
-          : await signInUser(email.trim(), password);
-      onAuthenticated(user, mode === 'signup');
+      if (mode === 'signup') {
+        const outcome = await signUpUser(email.trim(), password);
+        if (outcome.needsEmailConfirmation || !outcome.user) {
+          setInfo(
+            'Account created! Check your inbox to confirm your email, then sign in—your draft is saved. (Tip: for instant sign-up during dev, disable Confirm email in Supabase → Auth → Providers → Email.)'
+          );
+          setMode('signin');
+          return;
+        }
+        onAuthenticated(outcome.user, true);
+      } else {
+        const user = await signInUser(email.trim(), password);
+        onAuthenticated(user, false);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
@@ -149,6 +160,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               className="w-full px-4 py-3 rounded-[14px] bg-[#FFF5F9] border border-[#EFE7EC] text-[14px] text-[#18181B] placeholder:text-[#8E8A94] focus:outline-none focus:border-[#E91E79]"
             />
           </div>
+
+          {info && (
+            <p className="text-[12px] font-medium text-[#18181B] bg-[#FFF5F9] border border-[#F8C9DF] px-3.5 py-2.5 rounded-xl leading-relaxed">
+              {info}
+            </p>
+          )}
 
           {error && (
             <p className="text-[12px] font-medium text-[#C91566] bg-[#FDE8F2] px-3 py-2 rounded-xl">

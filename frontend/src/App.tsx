@@ -4,6 +4,7 @@ import { DashboardView } from './components/DashboardView';
 import { EditorView } from './components/EditorView';
 import { OnboardingView } from './components/OnboardingView';
 import { TopNav } from './components/TopNav';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { runParaphrase, sendSwapFeedback } from './lib/api';
 import {
   clearPendingDraft,
@@ -118,12 +119,15 @@ export function App() {
     []
   );
 
-  // Restore session on mount
+  // Restore session on mount & listen for Supabase auth state changes (email confirm / OAuth)
   useEffect(() => {
-    void (async () => {
-      const current = await getCurrentUser();
-      if (!current) return;
+    const syncSession = async (current: RyneUser | null) => {
+      if (!current) {
+        setUser(null);
+        return;
+      }
       setUser(current);
+      setAuthModalOpen(false);
       const loadedVoices = await loadUserData(current);
       if (loadedVoices.length === 0) {
         setView('onboarding');
@@ -134,7 +138,30 @@ export function App() {
           void executeParaphrase(pending.text, v, current, pending.strength, pending.freezeWords);
         }
       }
-    })();
+    };
+
+    void getCurrentUser().then((current) => {
+      if (current) void syncSession(current);
+    });
+
+    if (isSupabaseConfigured && supabase) {
+      const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_IN' && session?.user) {
+          void syncSession({
+            id: session.user.id,
+            email: session.user.email || 'user@ryne.app',
+            accessToken: session.access_token,
+          });
+        } else if (event === 'SIGNED_OUT') {
+          setUser(null);
+          setVoices([]);
+          setDocs([]);
+          setHistory([]);
+          setView('editor');
+        }
+      });
+      return () => sub.subscription.unsubscribe();
+    }
   }, [executeParaphrase, loadUserData]);
 
   // Keep draft persisted while guest edits
