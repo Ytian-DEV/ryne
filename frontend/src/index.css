@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+:root {
+  --ryne-canvas-top: #ffe2ef;
+  --ryne-canvas-bottom: #fff4f8;
+  --ryne-surface: #ffffff;
+  --ryne-pink: #e91e79;
+  --ryne-pink-dark: #c91566;
+  --ryne-pink-tint: #fde8f2;
+  --ryne-pink-subtle: #fff5f9;
+  --ryne-pink-border: #f8c9df;
+  --ryne-violet: #7c3aed;
+  --ryne-violet-tint: #f5f3ff;
+  --ryne-ink: #18181b;
+  --ryne-secondary: #52525b;
+  --ryne-muted: #8e8a94;
+  --ryne-border: #efe7ec;
+}
+
+html,
+body {
+  min-height: 100%;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  color: var(--ryne-ink);
+  background: linear-gradient(180deg, var(--ryne-canvas-top) 0%, var(--ryne-canvas-bottom) 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ryne-card-shadow {
+  box-shadow: 0 12px 32px rgba(233, 30, 121, 0.07), 0 2px 8px rgba(24, 24, 27, 0.04);
+}
+
+.ryne-popover-shadow {
+  box-shadow: 0 14px 30px -4px rgba(24, 24, 27, 0.12), 0 4px 12px rgba(233, 30, 121, 0.08);
+}
